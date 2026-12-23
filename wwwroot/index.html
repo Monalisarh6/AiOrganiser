@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Marked | AI Organiser</title>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,800&family=Instrument+Sans:wght@400;600&display=swap" rel="stylesheet">
+<style>
+  :root{--ink:#14213d;--paper:#eef1f8;--white:#fff;--blue:#3a47d5;--mark:#ffe45c;--pink:#ff8fab;--mint:#8ee3c1;--grey:#5d6883}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.5 "Instrument Sans",system-ui,sans-serif}
+  main{max-width:1180px;margin:auto;padding:28px 18px 60px}
+  h1,h2,.big{font-family:"Bricolage Grotesque",system-ui,sans-serif;line-height:1.05}
+  h1{font-size:clamp(38px,6vw,64px);font-weight:800;margin:0 0 6px;letter-spacing:-.02em}
+  h2{font-size:24px;margin:40px 0 14px}
+  .sub{color:var(--grey);margin:0 0 24px;font-size:17px}
+  .hero{display:grid;grid-template-columns:1.3fr 1fr;gap:18px}
+  .pad,.next{border-radius:18px;padding:20px}
+  .pad{background:var(--white);border:2px solid var(--ink);box-shadow:8px 8px 0 var(--ink)}
+  textarea{width:100%;height:180px;border:0;resize:vertical;font:inherit;line-height:28px;background:repeating-linear-gradient(transparent 0 27px,#dbe0f0 27px 28px);background-attachment:local;color:var(--ink)}
+  input,button{font:inherit}
+  input{border:1px solid #c5cce0;border-radius:8px;padding:8px;color:var(--ink);background:var(--white)}
+  button{cursor:pointer;color:var(--ink)}
+  :focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+  .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:12px}
+  .primary{background:var(--blue);color:#fff;border:0;border-radius:10px;padding:11px 22px;font-weight:600}
+  .primary:disabled{opacity:.6}
+  .chip{background:var(--paper);border:0;border-radius:20px;padding:5px 13px}
+  .next{background:var(--ink);color:#fff;display:flex;flex-direction:column;justify-content:space-between;gap:16px}
+  .next .big{font-size:32px;font-weight:800}
+  .next mark{align-self:flex-start;border-radius:4px;padding:2px 8px}
+  .progress{height:10px;background:#ffffff2e;border-radius:9px;overflow:hidden}
+  .progress i{display:block;height:100%;background:var(--mint);transition:width .5s}
+  .board{display:grid;grid-template-columns:repeat(5,minmax(180px,1fr));gap:12px;overflow-x:auto;padding-bottom:8px}
+  .col h3{margin:0 0 10px;font-size:15px;border-bottom:6px solid var(--c);display:flex;justify-content:space-between}
+  .task{display:block;width:100%;text-align:left;background:var(--white);border:0;border-radius:12px;padding:12px;margin-bottom:10px}
+  .task:hover{box-shadow:0 0 0 2px var(--ink)}
+  .task b{display:block;margin-bottom:6px}
+  .task small{display:block;color:var(--grey)}
+  .done{opacity:.5;text-decoration:line-through}
+  .note{background:var(--white);border-radius:12px;padding:14px 18px;margin-bottom:10px}
+  .note p{white-space:pre-wrap;line-height:2}
+  mark{background:var(--mark);color:var(--ink)}
+  dialog{border:2px solid var(--ink);border-radius:18px;padding:22px;width:min(440px,92vw);color:var(--ink)}
+  dialog::backdrop{background:#14213daa}
+  @media(max-width:760px){.hero{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<main>
+  <h1>Mess in. Plan out.</h1>
+  <p class="sub">Paste your notes and see what needs you first.</p>
+  <div class="hero">
+    <section class="pad">
+      <textarea id="text" aria-label="Your notes" placeholder="Paste meeting notes or a voice transcript..."></textarea>
+      <div class="row"><span>Try:</span>
+        <button class="chip" data-s="0">Team meeting</button>
+        <button class="chip" data-s="1">Voice note</button>
+      </div>
+      <div class="row">
+        <label>Notes date <input type="date" id="date"></label>
+        <button class="primary" id="go">Make my plan</button>
+      </div>
+      <div id="msg" role="status"></div>
+    </section>
+    <section class="next" id="next"></section>
+  </div>
+  <h2>Your deadline board</h2><div class="board" id="board"></div>
+  <h2>Your latest note, highlighted</h2>
+<div id="notes"></div>
+</main>
+<dialog id="dlg"></dialog>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
+const today = new Date().toLocaleDateString('en-CA');
+$('date').value = today;
+let items = [];
+const samples = [
+  "Standup. Thabo will fix the login bug by Friday, it's blocking testers. Lerato to send the client the new quote. Someone needs to renew the domain before 15 January. Dark mode was mentioned, maybe one day.",
+  "um okay reminder to myself, I need to submit the assignment tomorrow, very important, and uh call mom at some point, and Sipho said he'd look at the laptop next week, no actually the week after"
+];
+document.querySelectorAll('[data-s]').forEach(b => b.onclick = () => $('text').value = samples[b.dataset.s]);
+
+const days = due => Math.round((new Date(due) - new Date(today)) / 864e5);
+const columns = [
+  ['Overdue', '#ff8fab', i => i.due && days(i.due) < 0],
+  ['Today', '#ffe45c', i => i.due && days(i.due) === 0],
+  ['Next 7 days', '#3a47d5', i => i.due && days(i.due) > 0 && days(i.due) <= 7],
+  ['Later', '#8ee3c1', i => i.due && days(i.due) > 7],
+  ['No date yet', '#c5cce0', i => !i.due]
+];
+
+const task = ({item: i}) => `<button class="task ${i.done ? 'done' : ''}" onclick="openTask('${i.id}')">
+  <b>${esc(i.title)}</b>
+  <small>${esc(i.owner || 'Needs an owner')}${i.due ? ', ' + esc(i.due) : ''}</small>
+  <small>${esc(i.project || 'General')}, ${esc(i.priority)} priority</small>
+  ${i.verified ? '' : '<mark>Check source</mark>'}</button>`;
+
+function highlight(text) {
+  let html = esc(text);
+  for (const {item} of items) {
+    if (!item.verified) continue;
+    const pattern = esc(item.quote).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
+    html = html.replace(new RegExp(pattern, 'i'), m => `<mark title="${esc(item.title)}">${m}</mark>`);
+  }
+  return html;
+}
+
+async function load() {
+  const data = await (await fetch('/api/data')).json();
+  items = data.items;
+  const open = items.filter(x => !x.item.done);
+  const done = items.length - open.length;
+  const top = open[0];
+  $('next').innerHTML = `<div>Do this next</div>
+    <div class="big">${esc(top ? top.item.title : 'Nothing waiting on you')}</div>
+    ${top ? `<mark>${esc(top.why)}</mark>` : '<div>Add some notes to build your plan.</div>'}
+    <div>${done} of ${items.length} done
+      <div class="progress"><i style="width:${items.length ? done / items.length * 100 : 0}%"></i></div></div>`;
+  $('board').innerHTML = columns.map(([name, colour, match]) => {
+    const list = items.filter(x => match(x.item));
+    return `<div class="col" style="--c:${colour}"><h3>${name}<span>${list.length}</span></h3>${list.map(task).join('')}</div>`;
+  }).join('');
+  $('notes').innerHTML = data.notes.slice(-1).map(n =>
+    `<article class="note"><b>${esc(n.date)}: ${esc(n.summary)}</b><p>${highlight(n.text)}</p></article>`).join('')
+    || '<p class="sub">Your highlighted notes will appear here.</p>';
+}
+
+function openTask(id) {
+  const i = items.find(x => x.item.id === id).item;
+  $('dlg').innerHTML = `<h2 style="margin-top:0">${esc(i.title)}</h2>
+    <p><mark>${esc(i.quote)}</mark></p>
+    <div class="row"><label>Owner <input id="owner" value="${esc(i.owner)}"></label></div>
+    <div class="row"><label>Due <input type="date" id="due" value="${esc(i.due)}"></label></div>
+    <div class="row"><label><input type="checkbox" id="done" ${i.done ? 'checked' : ''}> Done</label></div>
+    <div class="row"><button class="primary" onclick="save('${i.id}')">Save</button>
+      <button class="chip" onclick="removeTask('${i.id}')">Delete</button>
+      <button class="chip" onclick="$('dlg').close()">Cancel</button></div>`;
+  $('dlg').showModal();
+}
+
+async function save(id) {
+  await fetch('/api/items/' + id, {method: 'PUT', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({owner: $('owner').value, due: $('due').value, done: $('done').checked})});
+  $('dlg').close();
+  load();
+}
+
+async function removeTask(id) {
+  await fetch('/api/items/' + id, {method: 'DELETE'});
+  $('dlg').close();
+  load();
+}
+
+$('go').onclick = async () => {
+  $('go').disabled = true;
+  $('msg').textContent = 'Reading your notes...';
+  try {
+    const res = await fetch('/api/notes', {method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({text: $('text').value, date: $('date').value})});
+    if (res.ok) { $('text').value = ''; $('msg').textContent = 'Plan updated.'; }
+    else { const e = await res.json(); $('msg').textContent = e.detail || e; }
+  } catch { $('msg').textContent = 'Cannot reach the app. Check that dotnet run is still running.'; }
+  $('go').disabled = false;
+  load();
+};
+load();
+</script>
+</body>
+</html>
